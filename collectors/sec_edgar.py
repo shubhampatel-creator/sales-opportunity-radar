@@ -61,7 +61,7 @@ class SECEdgarCollector:
         response = self.session.get(url, timeout=30)
         time.sleep(self.delay)
 
-        if response.status_code == 404:
+        if response.status_code in (403, 404):
             return []
 
         response.raise_for_status()
