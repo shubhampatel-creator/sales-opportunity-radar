@@ -58,13 +58,37 @@ class SECEdgarCollector:
             f"{year}/QTR{quarter}/{filename}"
         )
 
-        response = self.session.get(url, timeout=30)
-        time.sleep(self.delay)
+        retryable = (429, 500, 502, 503, 504)
+        max_attempts = 3
 
-        if response.status_code in (403, 404):
-            return []
+        for attempt in range(max_attempts):
+            try:
+                response = self.session.get(url, timeout=30)
+            except (requests.ConnectionError, requests.Timeout) as exc:
+                if attempt == max_attempts - 1:
+                    print(f"Skipping {filing_date}: {exc}")
+                    return []
+                time.sleep(2 ** attempt)
+                continue
 
-        response.raise_for_status()
+            time.sleep(self.delay)
+
+            # SEC returns 403/404 for dates with no index (holidays)
+            if response.status_code in (403, 404):
+                return []
+
+            if response.status_code in retryable:
+                if attempt == max_attempts - 1:
+                    print(
+                        f"Skipping {filing_date}: SEC returned "
+                        f"{response.status_code} after {max_attempts} attempts"
+                    )
+                    return []
+                time.sleep(2 ** attempt)  # 1s, 2s backoff
+                continue
+
+            response.raise_for_status()
+            break
 
         filings = []
 
@@ -146,6 +170,11 @@ class SECEdgarCollector:
         current_date = start_date
 
         while current_date <= end_date:
+
+            # SEC publishes no daily index on weekends
+            if current_date.weekday() >= 5:
+                current_date += timedelta(days=1)
+                continue
 
             filings = self._get_daily_index(current_date)
 
