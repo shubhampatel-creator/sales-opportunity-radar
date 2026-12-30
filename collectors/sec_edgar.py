@@ -1,4 +1,5 @@
 import os
+import re
 import time
 import hashlib
 from datetime import date, datetime, timedelta, timezone
@@ -18,6 +19,8 @@ class SECEdgarCollector:
     ARCHIVES_URL = f"{BASE_URL}/Archives"
 
     ALLOWED_FORMS = {"D", "8-K", "S-1"}
+
+    TEXT_EXTENSIONS = (".htm", ".html", ".txt")
 
     def __init__(self):
         user_agent = os.getenv("SEC_USER_AGENT")
@@ -117,6 +120,51 @@ class SECEdgarCollector:
 
         return filings
 
+    def _extract_text(self, content, form_type):
+        """Extract text from the main form and text exhibits only.
+
+        A full submission file bundles every attachment, including
+        encoded graphics, PDFs, ZIPs and XBRL data, which are dropped.
+        """
+
+        sections = re.findall(
+            rb"<DOCUMENT>(.*?)</DOCUMENT>", content, re.DOTALL
+        )
+
+        texts = []
+
+        for section in sections:
+
+            header, _, body = section.partition(b"<TEXT>")
+
+            fields = dict(
+                re.findall(
+                    r"<(TYPE|FILENAME)>([^\r\n]*)",
+                    header.decode("latin-1")
+                )
+            )
+
+            doc_type = fields.get("TYPE", "").strip().upper()
+            filename = fields.get("FILENAME", "").strip().lower()
+
+            is_main_form = doc_type == form_type
+            is_text_exhibit = (
+                doc_type.startswith("EX-")
+                and not doc_type.startswith("EX-101")  # XBRL
+                and filename.endswith(self.TEXT_EXTENSIONS)
+            )
+
+            if not (is_main_form or is_text_exhibit):
+                continue
+
+            soup = BeautifulSoup(body, "html.parser")
+            text = soup.get_text(separator=" ", strip=True)
+
+            if text:
+                texts.append(text)
+
+        return "\n\n".join(texts)
+
     def _download_filing(self, filing):
         """Download and extract text from an SEC filing."""
 
@@ -124,9 +172,9 @@ class SECEdgarCollector:
 
         response = self._get(url)
 
-        soup = BeautifulSoup(response.content, "html.parser")
-
-        text = soup.get_text(separator=" ", strip=True)
+        text = self._extract_text(
+            response.content, filing["form_type"]
+        )
 
         if not text:
             raise ValueError(f"Empty filing: {url}")
