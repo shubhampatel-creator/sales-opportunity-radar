@@ -1,13 +1,15 @@
-import sqlite3
+
 import uuid
 
 from models.raw_document import RawDocument
 from matching.normalizer import normalize_company_name
+from storage.models import Company
+from storage.repositories import CompanyRepository
 
 
 class CompanyMatcher:
-    def __init__(self, db_connection: sqlite3.Connection):
-        self.conn = db_connection
+    def __init__(self, company_repository: CompanyRepository):
+        self.company_repository = company_repository
 
     def match(self, document: RawDocument) -> str:
         cik = self._normalize_cik(document.sec_cik)
@@ -15,65 +17,27 @@ class CompanyMatcher:
         if not document.company_name.strip():
             raise ValueError("Company name cannot be empty.")
 
-        # 1. Look for an existing company using SEC CIK
-        cursor = self.conn.cursor()
+        # 1. Look up company by SEC CIK
+        existing_company = self.company_repository.get_by_cik(cik)
 
-        cursor.execute(
-            """
-            SELECT company_id
-            FROM companies
-            WHERE sec_cik = ?
-            """,
-            (cik,)
-        )
-
-        result = cursor.fetchone()
-
-        if result:
-            return result[0]
+        if existing_company:
+            return existing_company.company_id
 
         # 2. Create a new company record
-        company_id = str(uuid.uuid4())
         company_name = normalize_company_name(document.company_name)
 
         if not company_name:
             raise ValueError("Normalized company name cannot be empty.")
 
-        try:
-            cursor.execute(
-                """
-                INSERT INTO companies (
-                    company_id,
-                    company_name,
-                    sec_cik
-                )
-                VALUES (?, ?, ?)
-                """,
-                (company_id, company_name, cik)
-            )
+        company = Company(
+            company_id=str(uuid.uuid4()),
+            company_name=company_name,
+            sec_cik=cik
+        )
 
-            self.conn.commit()
-            return company_id
+        self.company_repository.create(company)
 
-        except sqlite3.IntegrityError:
-            self.conn.rollback()
-
-            # Another process may have inserted this CIK concurrently.
-            cursor.execute(
-                """
-                SELECT company_id
-                FROM companies
-                WHERE sec_cik = ?
-                """,
-                (cik,)
-            )
-
-            result = cursor.fetchone()
-
-            if result:
-                return result[0]
-
-            raise
+        return company.company_id
 
     @staticmethod
     def _normalize_cik(cik: str) -> str:

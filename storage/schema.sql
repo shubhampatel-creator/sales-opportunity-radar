@@ -22,7 +22,10 @@ CREATE TABLE documents (
     document_text TEXT,
     content_hash TEXT UNIQUE,
     collected_at TIMESTAMP,
-    run_id TEXT
+    run_id TEXT,
+    company_id TEXT,
+    FOREIGN KEY (company_id)
+        REFERENCES companies(company_id)
 );
 
 CREATE TABLE signals (

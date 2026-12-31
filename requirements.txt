@@ -4,3 +4,4 @@ pydantic
 python-dotenv
 PyYAML
 anthropic
+sqlalchemy>=2.0

@@ -1,3 +1,9 @@
+import sys
+from pathlib import Path
+
+# Allow running this file directly: python tests/test_sec_collector.py
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
 from collectors.sec_edgar import SECEdgarCollector
 
 collector = SECEdgarCollector()
